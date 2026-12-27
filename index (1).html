@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medicine Expiry Tracker</title>
+<style>
+:root{--bg:#eef5f4;--card:#fff;--ink:#12343b;--line:#c4d8d6;--main:#0f6e70;--bad:#b3261e;--soon:#8a5a00;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e2226;--card:#163238;--ink:#e6f2f0;--line:#31545a;--main:#4cc2ba;--bad:#ff8a80;--soon:#f2c464;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:34rem;padding:1rem;background:var(--bg);color:var(--ink);font:1.15rem/1.5 system-ui,sans-serif}
+.brand{display:flex;gap:.5rem;align-items:center;font-weight:700;color:var(--main)}
+h1{font-size:1.9rem;line-height:1.2;margin:.8rem 0}
+h2{font-size:1.3rem;margin:1.6rem 0 .5rem}
+form,li,details{background:var(--card);border:1px solid var(--line);border-radius:.6rem;padding:1rem}
+label{display:block;font-weight:600;margin-bottom:.8rem}
+input,button{font:inherit;padding:.7rem;border-radius:.4rem;border:1px solid var(--line)}
+input{display:block;width:100%;background:var(--bg);color:var(--ink)}
+button{background:var(--card);color:var(--ink);cursor:pointer}
+button.main{background:var(--main);color:var(--bg);border-color:var(--main);font-weight:700;width:100%}
+#cancel{width:100%;margin-top:.5rem}
+[hidden]{display:none!important}
+ul{list-style:none;padding:0}
+li{margin-top:.7rem;border-left:.6rem solid var(--main);overflow-wrap:anywhere}
+li.bad{border-left-color:var(--bad)}li.soon{border-left-color:var(--soon)}
+li.bad .status{color:var(--bad)}li.soon .status{color:var(--soon)}
+.status{font-weight:700}
+li button{margin:.6rem .5rem 0 0}
+#undoBar{position:sticky;bottom:0;background:var(--card);border:2px solid var(--main);border-radius:.6rem;padding:.8rem}
+:focus-visible{outline:3px solid var(--soon);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="brand">
+<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><g transform="rotate(-45 16 16)" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="10" width="26" height="12" rx="6"/><path d="M16 10v12"/></g></svg>
+Medicine Expiry Tracker
+</div>
+<h1>Check your medicines in time</h1>
+<ol>
+<li>Find the expiry date on the pack.</li>
+<li>Enter the name and month, then tap “Add medicine”.</li>
+<li>Open this page often to check for warnings.</li>
+</ol>
+<form id="form">
+<label>Medicine name <input id="name" required autocomplete="off"></label>
+<label>Expiry month <input id="month" type="month" required></label>
+<button class="main" id="submit">Add medicine</button>
+<button type="button" id="cancel" hidden>Cancel editing</button>
+</form>
+<h2>Your medicines</h2>
+<p id="empty">Add your first medicine</p>
+<ul id="list"></ul>
+<div id="undoBar" role="status" hidden><span id="undoText"></span> <button type="button" id="undo">Undo</button></div>
+<p id="warn" role="alert"></p>
+<details>
+<summary>Help: finding the expiry date</summary>
+<p>Look on the box, bottle or strip for “EXP”, “Expiry date” or “Use by”. Don’t enter the “MFG” date, which is when it was made.</p>
+<p>This site only checks dates. Ask a pharmacist about opened bottles, damaged packs or disposal.</p>
+</details>
+<script>
+const $=id=>document.getElementById(id);
+let items=[],editing=null,removed=null;
+try{const s=JSON.parse(localStorage.getItem('meds'));if(Array.isArray(s))items=s}catch(e){}
+items.forEach((m,i)=>m.id=m.id||Date.now()+'-'+i);
+function save(){
+  try{localStorage.setItem('meds',JSON.stringify(items));$('warn').textContent=''}
+  catch(e){$('warn').textContent='Your list could not be saved on this device.'}
+}
+function reset(){
+  editing=null;$('form').reset();
+  $('submit').textContent='Add medicine';$('cancel').hidden=true;
+}
+function button(text,label,action){
+  const b=document.createElement('button');
+  b.type='button';b.textContent=text;b.setAttribute('aria-label',label);b.onclick=action;
+  return b;
+}
+function show(){
+  $('list').textContent='';
+  $('empty').hidden=items.length>0;
+  const today=new Date();today.setHours(0,0,0,0);
+  items.sort((a,b)=>a.month.localeCompare(b.month));
+  items.forEach(m=>{
+    const [y,mo]=m.month.split('-').map(Number);
+    const days=Math.round((new Date(y,mo,0)-today)/864e5);
+    const li=document.createElement('li');
+    li.className=days<0?'bad':days<=60?'soon':'';
+    const name=document.createElement('strong');name.textContent=m.name;
+    const status=document.createElement('div');status.className='status';
+    status.textContent=(days<0?'⚠ Expired':days<=60?'⏳ Expires soon':'✓ In date')+': '+String(mo).padStart(2,'0')+'/'+y;
+    li.append(name,status,
+      button('Edit','Edit '+m.name,()=>{
+        editing=m.id;$('name').value=m.name;$('month').value=m.month;
+        $('submit').textContent='Save changes';$('cancel').hidden=false;$('name').focus();
+      }),
+      button('Remove','Remove '+m.name,()=>{
+        removed=m;items=items.filter(x=>x!==m);
+        if(editing===m.id)reset();
+        $('undoText').textContent='Removed '+m.name+'.';$('undoBar').hidden=false;
+        save();show();
+      }));
+    $('list').append(li);
+  });
+}
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('name').value.trim(),month=$('month').value;
+  if(!name||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)){$('warn').textContent='Enter a name and an expiry month as YYYY-MM.';return}
+  const old=items.find(x=>x.id===editing);
+  if(old){old.name=name;old.month=month}else items.push({id:Date.now()+'',name,month});
+  reset();save();show();
+};
+$('cancel').onclick=reset;
+$('undo').onclick=()=>{if(removed){items.push(removed);removed=null;$('undoBar').hidden=true;save();show()}};
+show();
+</script>
+</body>
+</html>
